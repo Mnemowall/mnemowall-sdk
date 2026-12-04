@@ -2,7 +2,7 @@
 PY := packages/python
 UV := uv --directory $(PY)
 
-.PHONY: check lint type test secrets audit sbom workflows bench redteam demo
+.PHONY: check lint type test secrets audit sbom sbom-runtime workflows bench redteam demo
 
 check: lint type test secrets workflows
 
@@ -27,8 +27,24 @@ audit:
 	$(UV) export --locked --no-emit-project --format requirements-txt --output-file .audit-reqs.txt --quiet
 	$(UV) run --locked pip-audit --strict --disable-pip --require-hashes -r .audit-reqs.txt
 
+# Build-environment SBOM (includes dev tools). For what a customer installs, use sbom-runtime.
 sbom:
 	$(UV) run --locked cyclonedx-py environment --output-format JSON --output-file ../../sbom.cdx.json
+
+# M1b-13: runtime-only SBOMs from uv.lock, one per install profile (no dev tools, no network).
+# docs/self-host-security.md explains them. Output: sbom/mnemowall-<profile>.cdx.json
+SBOM_PROFILES := core langgraph mem0 yaml keychain
+sbom-runtime:
+	@mkdir -p sbom
+	@for p in $(SBOM_PROFILES); do \
+		extra=""; [ "$$p" = core ] || extra="--extra $$p"; \
+		$(UV) export --locked --no-dev --no-emit-project $$extra --format requirements.txt \
+			--quiet --output-file ../../sbom/requirements-$$p.txt || exit 1; \
+		$(UV) run --locked cyclonedx-py requirements ../../sbom/requirements-$$p.txt \
+			--pyproject pyproject.toml --output-reproducible --of JSON \
+			-o ../../sbom/mnemowall-$$p.cdx.json 2>/dev/null || exit 1; \
+		echo "sbom/mnemowall-$$p.cdx.json"; \
+	done
 
 # M1b-10: benchmark report v0: red-team rates (Wilson 95%), benign false positives and hot-path
 # p99 per stage (§3.8, budgets apply to 1 KB), with pins, seed, corpus hash, hardware and load.

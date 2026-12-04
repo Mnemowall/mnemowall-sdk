@@ -27,3 +27,6 @@ sbom*.json
 # local benchmark output (results are recorded in progress logs)
 bench-results.json
 bench-report.md
+
+# make sbom-runtime output
+sbom/
